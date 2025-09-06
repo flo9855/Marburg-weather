@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Wetter Marburg</title>
+  <meta name="theme-color" content="#0f766e">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png" sizes="192x192">
+  <style>
+    :root{
+      --bg:#0b1215;
+      --card:#0f1b20;
+      --text:#e6f1f2;
+      --sub:#a9c3c7;
+      --accent:#0ea5a3;
+      --muted:#789399;
+      --ok:#22c55e;
+      --warn:#eab308;
+      --bad:#ef4444;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{
+      margin:0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji","Segoe UI Emoji";
+      color:var(--text);
+      background: radial-gradient(1200px 900px at 80% -10%, #0c2a2c 0%, var(--bg) 40%);
+      display:flex; align-items:center; justify-content:center;
+      padding: 24px;
+    }
+    .app{
+      width:min(920px, 100%);
+    }
+    header{
+      display:flex; align-items:center; justify-content:space-between;
+      gap:16px; margin-bottom:16px;
+    }
+    .title{display:flex; align-items:center; gap:12px}
+    .title h1{margin:0; font-size: clamp(20px, 3.6vw, 28px)}
+    .badge{
+      background:linear-gradient(90deg, var(--accent), #22d3ee);
+      -webkit-background-clip:text; background-clip:text;
+      color:transparent; font-weight:700;
+    }
+    .cards{
+      display:grid;
+      grid-template-columns: 1.2fr 1fr;
+      gap:16px;
+    }
+    @media (max-width: 800px){
+      .cards{grid-template-columns: 1fr}
+    }
+    .card{
+      background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.00));
+      border:1px solid rgba(255,255,255,0.06);
+      border-radius:16px; padding:16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25), inset 0 1px 0 rgba(255,255,255,0.03);
+      backdrop-filter: blur(8px);
+    }
+    .current{
+      display:grid;
+      grid-template-columns: 1fr auto;
+      gap: 8px 16px;
+    }
+    .current h2{margin:0 0 8px 0; font-size:20px; color:var(--sub)}
+    .temp{font-size: clamp(44px, 10vw, 72px); font-weight:700; line-height:1}
+    .meta{color:var(--sub); display:flex; gap:14px; flex-wrap:wrap}
+    .meta span{display:inline-flex; align-items:center; gap:8px}
+    .wx{font-size: 40px; line-height:1}
+    .muted{color:var(--muted)}
+    .row{display:flex; align-items:center; justify-content:space-between}
+    .updated{font-size:12px; color:var(--muted)}
+    .forecast{
+      display:grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap:8px;
+      margin-top:8px;
+    }
+    .day{
+      background: rgba(255,255,255,0.02);
+      border:1px solid rgba(255,255,255,0.06);
+      border-radius:12px; padding:10px;
+      text-align:center;
+    }
+    .day .d{font-weight:600; color:var(--sub); font-size:14px; margin-bottom:6px}
+    .day .icon{font-size:28px; margin:6px 0}
+    .day .t{font-size:14px}
+    .small{font-size:12px}
+    footer{margin-top:14px; text-align:center; color:var(--muted); font-size:12px}
+    button{
+      background:transparent;
+      border:1px solid rgba(255,255,255,0.14);
+      color:var(--text);
+      padding:10px 12px; border-radius:10px; cursor:pointer;
+    }
+    button:hover{border-color: rgba(255,255,255,0.28)}
+    a{color:#6ee7e7; text-decoration:none}
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="title">
+        <span class="badge">Wetter</span>
+        <h1>Marburg</h1>
+      </div>
+      <div>
+        <button id="refreshBtn" title="Aktualisieren">↻ Aktualisieren</button>
+      </div>
+    </header>
+
+    <div class="cards">
+      <section class="card current" aria-live="polite">
+        <div>
+          <h2>Aktuell</h2>
+          <div class="temp" id="temp">--°C</div>
+          <div class="meta">
+            <span title="Gefühlte Temperatur"><span>🥵</span><span id="apparent">--°C</span></span>
+            <span title="Luftfeuchte"><span>💧</span><span id="rh">--%</span></span>
+            <span title="Wind"><span>🌬️</span><span id="wind">-- km/h</span></span>
+          </div>
+        </div>
+        <div class="wx" id="wxIcon" aria-label="Wetterstatus">⛅</div>
+        <div class="row" style="grid-column: 1 / -1;">
+          <div class="muted" id="wxText">Lädt…</div>
+          <div class="updated" id="updated">—</div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 class="muted" style="margin-top:0">7‑Tage‑Vorhersage</h2>
+        <div class="forecast" id="forecast" role="list"></div>
+      </section>
+    </div>
+
+    <footer>
+      Daten: <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open‑Meteo</a> · Zeitzone: Europe/Berlin
+    </footer>
+  </div>
+
+<script>
+const API_URL = "https://api.open-meteo.com/v1/forecast";
+// Marburg (Lahn) approximate center
+const LAT = 50.807; 
+const LON = 8.770;
+
+const weatherCodeMap = {
+  0: ["Klar", "☀️"],
+  1: ["Überwiegend klar", "🌤️"],
+  2: ["Teils bewölkt", "⛅"],
+  3: ["Bewölkt", "☁️"],
+  45: ["Nebel", "🌫️"],
+  48: ["Reifnebel", "🌫️"],
+  51: ["Leichter Nieselregen", "🌦️"],
+  53: ["Mäßiger Nieselregen", "🌦️"],
+  55: ["Starker Nieselregen", "🌧️"],
+  56: ["Leichter gefrierender Niesel", "🌧️"],
+  57: ["Mäßiger/starker gefrierender Niesel", "🌧️"],
+  61: ["Leichter Regen", "🌦️"],
+  63: ["Mäßiger Regen", "🌧️"],
+  65: ["Starker Regen", "🌧️"],
+  66: ["Leichter gefrierender Regen", "🌧️"],
+  67: ["Mäßiger/starker gefrierender Regen", "🌧️"],
+  71: ["Leichter Schneefall", "🌨️"],
+  73: ["Mäßiger Schneefall", "🌨️"],
+  75: ["Starker Schneefall", "❄️"],
+  77: ["Schneekörner", "🌨️"],
+  80: ["Leichte Schauer", "🌦️"],
+  81: ["Mäßige Schauer", "🌧️"],
+  82: ["Kräftige Schauer", "⛈️"],
+  85: ["Leichte Schneeschauer", "🌨️"],
+  86: ["Kräftige Schneeschauer", "🌨️"],
+  95: ["Gewitter", "⛈️"],
+  96: ["Gewitter mit leichtem Hagel", "⛈️"],
+  99: ["Gewitter mit starkem Hagel", "⛈️"]
+};
+
+const fmtDay = new Intl.DateTimeFormat("de-DE", { weekday: "short" });
+const fmtTime = new Intl.DateTimeFormat("de-DE", { hour: "2-digit", minute: "2-digit" });
+
+function wxTextIcon(code){
+  return weatherCodeMap[code] || ["Unbekannt", "❔"];
+}
+
+async function fetchWeather(){
+  const url = new URL(API_URL);
+  url.searchParams.set("latitude", LAT);
+  url.searchParams.set("longitude", LON);
+  url.searchParams.set("timezone", "Europe/Berlin");
+  url.searchParams.set("current", "temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m");
+  url.searchParams.set("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum");
+
+  const res = await fetch(url.toString());
+  if(!res.ok) throw new Error("Netzwerkfehler: " + res.status);
+  return res.json();
+}
+
+function setCurrent(d){
+  const cur = d.current;
+  const [text, icon] = wxTextIcon(cur.weather_code);
+  document.getElementById("temp").textContent = Math.round(cur.temperature_2m) + "°C";
+  document.getElementById("apparent").textContent = Math.round(cur.apparent_temperature) + "°C";
+  document.getElementById("rh").textContent = Math.round(cur.relative_humidity_2m) + "%";
+  document.getElementById("wind").textContent = Math.round(cur.wind_speed_10m) + " km/h";
+  document.getElementById("wxText").textContent = text;
+  document.getElementById("wxIcon").textContent = icon;
+  document.getElementById("updated").textContent = "aktualisiert " + fmtTime.format(new Date(d.current.time));
+}
+
+function setDaily(d){
+  const root = document.getElementById("forecast");
+  root.innerHTML = "";
+  const dates = d.daily.time;
+  const codes = d.daily.weather_code;
+  const tmax = d.daily.temperature_2m_max;
+  const tmin = d.daily.temperature_2m_min;
+  const rain = d.daily.precipitation_sum;
+
+  for(let i=0;i<Math.min(dates.length,7);i++){
+    const [text, icon] = wxTextIcon(codes[i]);
+    const el = document.createElement("div");
+    el.className = "day";
+    el.innerHTML = `
+      <div class="d">${fmtDay.format(new Date(dates[i]))}</div>
+      <div class="icon" title="${text}">${icon}</div>
+      <div class="t"><strong>${Math.round(tmax[i])}°</strong> / <span class="muted">${Math.round(tmin[i])}°</span></div>
+      <div class="small muted">${rain[i] ? (rain[i].toFixed(1) + " mm") : "— mm"}</div>
+    `;
+    root.appendChild(el);
+  }
+}
+
+async function load(){
+  const btn = document.getElementById("refreshBtn");
+  btn.disabled = true; btn.textContent = "Aktualisiere…";
+  try{
+    const data = await fetchWeather();
+    setCurrent(data);
+    setDaily(data);
+  }catch(err){
+    console.error(err);
+    alert("Konnte Wetterdaten nicht laden. Prüfe deine Verbindung und versuche es erneut.");
+  }finally{
+    btn.disabled = false; btn.textContent = "↻ Aktualisieren";
+  }
+}
+
+document.getElementById("refreshBtn").addEventListener("click", load);
+window.addEventListener("load", async () => {
+  // Register service worker for basic offline shell
+  if("serviceWorker" in navigator){
+    try{ await navigator.serviceWorker.register("./sw.js"); }catch(e){ /* ignore */ }
+  }
+  load();
+});
+</script>
+</body>
+</html>
